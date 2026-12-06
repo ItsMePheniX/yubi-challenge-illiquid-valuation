@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 from importlib.metadata import version
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from illiquid.api.errors import ApiError, error_body
@@ -19,7 +21,7 @@ from illiquid.api.schemas import Health
 log = logging.getLogger("illiquid.api")
 
 
-def create_app(store=None) -> FastAPI:
+def create_app(store=None, static_dir: Path | None = None) -> FastAPI:
     # Operation ids are the route function names (list_bonds, bond_detail, price, ...) for clean generated clients.
     app = FastAPI(title="Illiquid bond valuation API", version=version("illiquid"),
                   generate_unique_id_function=lambda route: route.name)
@@ -50,4 +52,10 @@ def create_app(store=None) -> FastAPI:
 
     app.include_router(runs_router)
     app.include_router(market_router)
+    if static_dir is not None:
+        if not (Path(static_dir) / "index.html").is_file():
+            raise FileNotFoundError(f"{static_dir} has no index.html; build the web app first (make web-build)")
+        # Mounted last, so /api/* routes win. The web app uses hash routing, so no server-side fallback route is
+        # needed; unknown paths still get the structured 404 from the HTTPException handler above.
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="web")
     return app

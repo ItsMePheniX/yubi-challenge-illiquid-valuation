@@ -40,17 +40,27 @@ def _default_runs_dir() -> Path:
     return Path(os.environ.get("ILLIQUID_RUNS_DIR", str(Path.home() / ".illiquid" / "runs")))
 
 
+def _default_static_dir() -> Path | None:
+    value = os.environ.get("ILLIQUID_STATIC_DIR")
+    return Path(value) if value else None
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     from illiquid.api.app import create_app
     from illiquid.api.store import RunSpec, RunStore
 
+    if args.static_dir is not None and not (args.static_dir / "index.html").is_file():
+        print(f"error: --static-dir {args.static_dir} has no index.html; build the web app first (make web-build)",
+              file=sys.stderr)
+        return 2
     store = RunStore(args.runs_dir)
     try:
+        app = create_app(store, static_dir=args.static_dir)
         if args.bootstrap and not store.list():
             store.create(RunSpec(seed=42, scenario="base"))
-        uvicorn.run(create_app(store), host=args.host, port=args.port, log_level="info")
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     finally:
         store.close()
     return 0
@@ -179,6 +189,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--runs-dir", type=Path, default=_default_runs_dir())
     s.add_argument("--bootstrap", action="store_true", help="start a base demo run if the store has no runs")
+    s.add_argument("--static-dir", type=Path, default=_default_static_dir(),
+                   help="serve the built web app from this directory (default: $ILLIQUID_STATIC_DIR)")
     s.set_defaults(func=_cmd_serve)
 
     o = sub.add_parser("openapi", help="write the API's OpenAPI document")
